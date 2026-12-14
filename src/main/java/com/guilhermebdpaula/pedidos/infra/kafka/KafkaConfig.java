@@ -1,6 +1,7 @@
 package com.guilhermebdpaula.pedidos.infra.kafka;
 
 import org.apache.kafka.clients.admin.NewTopic;
+import org.apache.kafka.common.TopicPartition;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.kafka.config.TopicBuilder;
@@ -19,7 +20,7 @@ public class KafkaConfig {
         return TopicBuilder.name(Topicos.PEDIDOS_CRIADOS).partitions(PARTICOES).replicas(1).build();
     }
 
-    // o recoverer publica na mesma partição do original
+    // mesma quantidade de partições: a DLT recebe na partição do registro original
     @Bean
     NewTopic pedidosCriadosDlt() {
         return TopicBuilder.name(Topicos.PEDIDOS_CRIADOS_DLT).partitions(PARTICOES).replicas(1).build();
@@ -30,7 +31,9 @@ public class KafkaConfig {
         var backOff = new ExponentialBackOff(500L, 2.0);
         backOff.setMaxElapsedTime(5_000L);
 
-        var handler = new DefaultErrorHandler(new DeadLetterPublishingRecoverer(kafkaTemplate), backOff);
+        var recoverer = new DeadLetterPublishingRecoverer(kafkaTemplate,
+                (registro, erro) -> new TopicPartition(Topicos.PEDIDOS_CRIADOS_DLT, registro.partition()));
+        var handler = new DefaultErrorHandler(recoverer, backOff);
         handler.addNotRetryableExceptions(EventoInvalidoException.class);
         return handler;
     }

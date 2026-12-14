@@ -9,12 +9,8 @@ import com.guilhermebdpaula.pedidos.infra.kafka.Topicos;
 import com.guilhermebdpaula.pedidos.infra.outbox.OutboxEvento;
 import com.guilhermebdpaula.pedidos.infra.outbox.OutboxEventoRepository;
 import com.guilhermebdpaula.pedidos.infra.outbox.OutboxPublicador;
-import org.apache.kafka.clients.consumer.ConsumerConfig;
-import org.apache.kafka.clients.consumer.KafkaConsumer;
-import org.apache.kafka.common.serialization.StringDeserializer;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.autoconfigure.kafka.KafkaConnectionDetails;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
@@ -24,7 +20,6 @@ import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.time.Duration;
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -39,7 +34,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 // job da outbox desligado: os testes chamam publicarPendentes() quando precisam
 @SpringBootTest(properties = "app.outbox.intervalo-ms=3600000")
 @AutoConfigureMockMvc
-@Import(ContainersConfig.class)
+@Import({ContainersConfig.class, DltColetor.class})
 class PedidosIntegracaoTest {
 
     private static final Duration ESPERA = Duration.ofSeconds(20);
@@ -53,7 +48,7 @@ class PedidosIntegracaoTest {
     @Autowired OutboxPublicador publicador;
     @Autowired KafkaTemplate<String, String> kafkaTemplate;
     @Autowired StringRedisTemplate redis;
-    @Autowired KafkaConnectionDetails kafkaConnection;
+    @Autowired DltColetor dlt;
 
     @Test
     void pedidoDentroDoLimiteEhConfirmadoPeloConsumidor() throws Exception {
@@ -116,17 +111,7 @@ class PedidosIntegracaoTest {
 
         kafkaTemplate.send(Topicos.PEDIDOS_CRIADOS, "chave", lixo).get();
 
-        try (var consumidor = consumidorDaDlt()) {
-            consumidor.subscribe(List.of(Topicos.PEDIDOS_CRIADOS_DLT));
-            await().atMost(ESPERA).until(() -> {
-                for (var registro : consumidor.poll(Duration.ofMillis(500))) {
-                    if (lixo.equals(registro.value())) {
-                        return true;
-                    }
-                }
-                return false;
-            });
-        }
+        await().atMost(ESPERA).until(() -> dlt.recebeu(lixo));
     }
 
     @Test
@@ -151,14 +136,5 @@ class PedidosIntegracaoTest {
 
     private StatusPedido statusNoBanco(UUID id) {
         return pedidos.findById(id).orElseThrow().getStatus();
-    }
-
-    private KafkaConsumer<String, String> consumidorDaDlt() {
-        return new KafkaConsumer<>(Map.of(
-                ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, String.join(",", kafkaConnection.getBootstrapServers()),
-                ConsumerConfig.GROUP_ID_CONFIG, "teste-dlt-" + UUID.randomUUID(),
-                ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest",
-                ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class,
-                ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class));
     }
 }
