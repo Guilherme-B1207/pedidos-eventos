@@ -1,0 +1,14 @@
+### Criar pedido (confirmado: até R$ 50.000)
+POST http://localhost:8080/pedidos
+Content-Type: application/json
+
+{ "cliente": "Ana", "valorTotal": 199.90 }
+
+### Criar pedido (recusado: acima do limite)
+POST http://localhost:8080/pedidos
+Content-Type: application/json
+
+{ "cliente": "Bruno", "valorTotal": 75000.00 }
+
+### Consultar (troque o id pelo que voltou no POST)
+GET http://localhost:8080/pedidos/00000000-0000-0000-0000-000000000000
